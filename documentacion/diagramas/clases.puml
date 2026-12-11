@@ -1,0 +1,137 @@
+@startuml clases
+title Diagrama de clases — Modelado Orientado a Objetos
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+
+abstract class Usuario {
+  +id : string
+  +nombre : string
+  +apellido : string
+  +correo : string
+  +telefono : string
+  +rol : string
+  +activo : boolean
+  +nombreCompleto() : string
+  +estaActivo() : boolean
+  +puedeAcceder(roles) : boolean
+  +{abstract} etiquetaRol() : string
+  +{abstract} paginaInicio() : string
+  +{abstract} menu() : Opcion[]
+}
+class Cliente {
+  +paginaInicio() : "/catalogo.html"
+  +menu()
+}
+class Repartidor {
+  +paginaInicio() : "/repartidor/entregas.html"
+  +menu()
+}
+class Administrador {
+  +paginaInicio() : "/admin/dashboard.html"
+  +puedeAcceder() : true  <<sobrescribe>>
+  +menu()
+}
+class UsuarioFactory <<Factory>> {
+  +{static} crear(datos) : Usuario
+  +{static} roles() : string[]
+}
+Usuario <|-- Cliente
+Usuario <|-- Repartidor
+Usuario <|-- Administrador
+UsuarioFactory ..> Usuario : crea
+
+abstract class EstadoPedido <<State>> {
+  +nombre : string
+  +etiqueta : string
+  +color : string
+  +icono : string
+  +siguientes(pedido) : string[]
+  +puedeIrA(nuevo, pedido) : boolean
+  +esFinal() : boolean
+  +liberaStock() : boolean
+  +mensajeCliente() : string
+  +badge() : html
+}
+class EstadoPendiente
+class EstadoConfirmado
+class EstadoEnPreparacion {
+  +siguientes(pedido)  <<según tipo_entrega>>
+}
+class EstadoEnCamino
+class EstadoListoParaRetirar
+class EstadoEntregado {
+  +esFinal() : true
+}
+class EstadoCancelado {
+  +esFinal() : true
+  +liberaStock() : true
+}
+class EstadoFactory <<Factory>> {
+  +{static} crear(nombre) : EstadoPedido
+  +{static} todos() : EstadoPedido[]
+}
+EstadoPedido <|-- EstadoPendiente
+EstadoPedido <|-- EstadoConfirmado
+EstadoPedido <|-- EstadoEnPreparacion
+EstadoPedido <|-- EstadoEnCamino
+EstadoPedido <|-- EstadoListoParaRetirar
+EstadoPedido <|-- EstadoEntregado
+EstadoPedido <|-- EstadoCancelado
+EstadoFactory ..> EstadoPedido : crea
+
+abstract class MetodoPago <<Strategy>> {
+  +clave : string
+  +etiqueta : string
+  +icono : string
+  +camposHtml() : html
+  +{abstract} procesar(total) : DatosPago
+  +requiereVerificacion() : boolean
+  +resumen(pedido) : string
+}
+class PagoEfectivo {
+  +procesar(total)  <<calcula cambio>>
+  +requiereVerificacion() : false
+}
+class PagoTransferencia {
+  +procesar()  <<sube comprobante>>
+}
+class PagoDeUna {
+  +procesar()  <<valida n.° transacción>>
+}
+class PagoFactory <<Factory>> {
+  +{static} crear(clave) : MetodoPago
+  +{static} todos() : MetodoPago[]
+}
+MetodoPago <|-- PagoEfectivo
+MetodoPago <|-- PagoTransferencia
+MetodoPago <|-- PagoDeUna
+PagoFactory ..> MetodoPago : crea
+
+class Carrito {
+  -#items : Map
+  -#guardar()
+  +agregar(producto, cantidad, presentacion)
+  +actualizar(clave, cantidad)
+  +quitar(clave)
+  +vaciar()
+  +items() : Item[]
+  +subtotal() : number
+}
+
+package "db.js  (Repository / Encapsulamiento)" {
+  class UsuariosDB
+  class ProductosDB
+  class PedidosDB {
+    +crear(...)  <<transacción>>
+    +cambiarEstado(...)  <<transacción>>
+    +escuchar(id, callback)
+  }
+  class MovimientosDB
+  class CategoriasDB
+  class ZonasDB
+}
+PedidosDB ..> EstadoFactory : valida transiciones
+PedidosDB ..> ProductosDB
+PedidosDB ..> MovimientosDB
+UsuariosDB ..> UsuarioFactory
+@enduml

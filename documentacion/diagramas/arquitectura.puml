@@ -1,0 +1,47 @@
+@startuml arquitectura
+title Arquitectura — Pesca del Puerto (BaaS / Serverless)
+skinparam componentStyle rectangle
+skinparam shadowing false
+
+actor Cliente
+actor Administrador
+actor Repartidor
+
+node "Navegador (HTML + Bootstrap + JavaScript ES6)" as nav {
+  package "Presentación (páginas HTML)" as pres {
+    [catalogo / carrito / checkout\nmis-pedidos / pedido-detalle] as pcli
+    [admin/* (dashboard, pedidos,\nproductos, usuarios, configuración)] as padm
+    [repartidor/entregas] as prep
+  }
+  package "Dominio (js/modelos)" as dom {
+    [usuario.js\nHerencia + Polimorfismo] as mu
+    [estado-pedido.js\nPatrón State] as me
+    [metodo-pago.js\nPatrón Strategy] as mp
+    [carrito.js\nEncapsulamiento] as mc
+  }
+  package "Acceso a datos" as dat {
+    [db.js\nRepositorios *DB] as db
+    [auth.js\nSesión y roles] as au
+  }
+}
+
+cloud "Firebase (Google)" {
+  [Authentication\n(correo/contraseña)] as fauth
+  database "Cloud Firestore\n(NoSQL)" as fs
+  [Security Rules\n(el verdadero backend)] as rules
+  [Hosting] as host
+}
+cloud "Cloudinary" as cdn
+
+Cliente --> pcli
+Administrador --> padm
+Repartidor --> prep
+pres --> dom
+pres --> dat
+dat --> dom
+au --> fauth : login / registro
+db --> rules : lecturas y escrituras
+rules --> fs
+db --> cdn : fotos de productos,\ncomprobantes y evidencias
+host ..> nav : entrega los archivos\nestáticos (public/)
+@enduml

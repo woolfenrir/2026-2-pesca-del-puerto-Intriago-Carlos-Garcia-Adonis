@@ -1,0 +1,111 @@
+rules_version = '2';
+
+// ═══════════════════════════════════════════════════════════════
+// Reglas de seguridad — Pesca del Puerto Manta
+// La seguridad NO depende del frontend: aunque alguien modifique
+// el JavaScript en su navegador, Firestore valida aquí cada acción
+// según el ROL guardado en la colección "usuarios".
+// ═══════════════════════════════════════════════════════════════
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ── Funciones auxiliares ─────────────────────────────────────
+    function autenticado() {
+      return request.auth != null;
+    }
+    function perfil() {
+      return get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data;
+    }
+    function tieneRol(rol) {
+      return autenticado() && perfil().rol == rol && perfil().activo == true;
+    }
+    function esAdmin()       { return tieneRol("administrador"); }
+    function esRepartidor()  { return tieneRol("repartidor"); }
+    function soloCambian(campos) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(campos);
+    }
+    // Celular ecuatoriano obligatorio: 10 dígitos que empiezan con 09
+    function celularValido() {
+      return request.resource.data.telefono is string
+          && request.resource.data.telefono.matches('^09[0-9]{8}$');
+    }
+    function celularSinCambioOValido() {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(["telefono"])
+          || celularValido();
+    }
+
+    // ── USUARIOS ────────────────────────────────────────────────
+    // Un cliente solo puede crearse a sí mismo y SIEMPRE con rol "cliente".
+    // Nadie puede cambiarse el rol a sí mismo: solo el administrador.
+    // El celular se valida AQUÍ también (no solo en el formulario).
+    match /usuarios/{uid} {
+      allow read:   if autenticado();
+      allow create: if celularValido()
+                    && (esAdmin()
+                        || (autenticado()
+                            && request.auth.uid == uid
+                            && request.resource.data.rol == "cliente"
+                            && request.resource.data.activo == true));
+      allow update: if celularSinCambioOValido()
+                    && (esAdmin()
+                        || (autenticado()
+                            && request.auth.uid == uid
+                            && !request.resource.data.diff(resource.data).affectedKeys()
+                                  .hasAny(["rol", "activo", "correo"])));
+      allow delete: if false;
+    }
+
+    // ── PRODUCTOS ───────────────────────────────────────────────
+    // Todos leen. Solo el admin crea/edita.
+    // El cliente solo puede DESCONTAR stock (al confirmar su pedido,
+    // dentro de una transacción) y nunca dejarlo negativo.
+    match /productos/{id} {
+      allow read:   if autenticado();
+      allow create, delete: if esAdmin();
+      allow update: if esAdmin()
+                    || (autenticado()
+                        && soloCambian(["stock_actual"])
+                        && request.resource.data.stock_actual < resource.data.stock_actual
+                        && request.resource.data.stock_actual >= 0);
+    }
+
+    // ── CATEGORÍAS Y ZONAS DE ENTREGA ───────────────────────────
+    match /categorias/{id} {
+      allow read:  if autenticado();
+      allow write: if esAdmin();
+    }
+    match /zonas_entrega/{id} {
+      allow read:  if autenticado();
+      allow write: if esAdmin();
+    }
+
+    // ── PEDIDOS ─────────────────────────────────────────────────
+    match /pedidos/{id} {
+      // Cada quien ve lo suyo; el admin ve todo
+      allow read: if esAdmin()
+                  || (autenticado() && resource.data.cliente_id == request.auth.uid)
+                  || (esRepartidor() && resource.data.repartidor_id == request.auth.uid);
+
+      // El cliente crea pedidos a su nombre y siempre en estado "pendiente"
+      allow create: if autenticado()
+                    && request.resource.data.cliente_id == request.auth.uid
+                    && request.resource.data.estado == "pendiente";
+
+      // Admin gestiona todo. El repartidor solo toca estado, historial,
+      // tiempo estimado y foto de evidencia de SUS entregas.
+      allow update: if esAdmin()
+                    || (esRepartidor()
+                        && resource.data.repartidor_id == request.auth.uid
+                        && soloCambian(["estado", "historial", "tiempo_estimado", "evidencia_url"]));
+      allow delete: if false;
+    }
+
+    // ── MOVIMIENTOS DE STOCK (bitácora append-only) ─────────────
+    // Se pueden agregar, pero NUNCA editar ni borrar.
+    match /movimientos_stock/{id} {
+      allow read:   if esAdmin();
+      allow create: if autenticado();
+      allow update, delete: if false;
+    }
+  }
+}

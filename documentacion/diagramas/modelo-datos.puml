@@ -1,0 +1,109 @@
+@startuml modelo-datos
+title Modelo de datos — Cloud Firestore (colecciones y documentos)
+hide circle
+skinparam shadowing false
+skinparam linetype ortho
+
+entity "usuarios/{uid}" as usuarios {
+  * uid : string  <<= uid de Auth>>
+  --
+  nombre : string
+  apellido : string
+  correo : string
+  telefono : string
+  rol : "cliente" | "repartidor" | "administrador"
+  activo : boolean
+  created_at : timestamp
+}
+
+entity "productos/{id}" as productos {
+  * id : string
+  --
+  nombre : string
+  categoria : string
+  descripcion : string
+  precio : number   (por unidad)
+  unidad : "lb" | "kg" | "unidad" | "docena"
+  stock_actual : number
+  stock_minimo : number
+  admite_presentacion : boolean
+  origen : string
+  fecha_captura : "YYYY-MM-DD"
+  imagen_url : string (Cloudinary)
+  activo : boolean
+}
+
+entity "categorias/{id}" as categorias {
+  * id : string
+  --
+  nombre : string
+}
+
+entity "zonas_entrega/{id}" as zonas {
+  * id : string
+  --
+  nombre : string
+  tarifa : number
+}
+
+entity "pedidos/{id}" as pedidos {
+  * id : string
+  --
+  cliente_id : string
+  cliente_nombre : string  (copiado)
+  cliente_telefono : string
+  tipo_entrega : "delivery" | "retiro"
+  zona_id / zona_nombre / tarifa_envio
+  direccion / referencia
+  forma_pago : "efectivo" | "transferencia" | "deuna"
+  comprobante_url | referencia_pago | paga_con / cambio
+  subtotal / total : number
+  estado : string  (máquina de estados)
+  repartidor_id / repartidor_nombre
+  tiempo_estimado : number (min)
+  evidencia_url : string (foto de entrega)
+  notas : string
+  **detalles[]** : embebido
+  **historial[]** : append-only
+  created_at : timestamp
+}
+
+entity "detalles[] (embebido)" as detalle {
+  producto_id : string
+  nombre_producto : string  (copiado)
+  presentacion : string
+  unidad : string
+  cantidad : number
+  precio_unitario : number  (CONGELADO)
+  subtotal : number
+}
+
+entity "historial[] (embebido)" as historial {
+  estado_nuevo : string
+  fecha : ISO string
+  nota : string
+  usuario : string
+}
+
+entity "movimientos_stock/{id}" as movs {
+  * id : string
+  --
+  producto_id / producto_nombre
+  tipo : "entrada" | "salida"
+  cantidad : number
+  motivo : string
+  pedido_id : string
+  usuario_id : string
+  created_at : timestamp
+}
+
+usuarios ||--o{ pedidos : "cliente_id"
+usuarios |o--o{ pedidos : "repartidor_id"
+pedidos *-- "1..*" detalle
+pedidos *-- "1..*" historial
+productos ||--o{ detalle : "producto_id"
+productos ||--o{ movs : "producto_id"
+pedidos |o--o{ movs : "pedido_id"
+categorias ||..o{ productos : "categoria (nombre)"
+zonas |o..o{ pedidos : "zona_id"
+@enduml

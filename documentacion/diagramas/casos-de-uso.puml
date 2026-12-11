@@ -1,0 +1,43 @@
+@startuml casos-de-uso
+title Casos de uso por rol
+left to right direction
+skinparam shadowing false
+actor Cliente as C
+actor Repartidor as R
+actor Administrador as A
+
+rectangle "Pesca del Puerto" {
+  usecase "Registrarse / iniciar sesión" as UC1
+  usecase "Ver pesca del día y filtrar" as UC2
+  usecase "Armar carrito\n(entero / eviscerado / fileteado)" as UC3
+  usecase "Confirmar pedido\n(domicilio o retiro)" as UC4
+  usecase "Pagar: efectivo, transferencia\n(comprobante) o DeUna" as UC5
+  usecase "Seguir el pedido en tiempo real" as UC6
+  usecase "Ver entregas asignadas" as UC7
+  usecase "Avisar tiempo estimado" as UC8
+  usecase "Marcar entregado con\nfoto de evidencia" as UC9
+  usecase "Verificar pago y cambiar estado" as UC10
+  usecase "Asignar repartidor" as UC11
+  usecase "Gestionar productos y stock\n(ingreso de pesca)" as UC12
+  usecase "Crear usuarios y asignar roles" as UC13
+  usecase "Configurar categorías y sectores" as UC14
+  usecase "Ver dashboard y bitácora" as UC15
+}
+C --> UC1
+C --> UC2
+C --> UC3
+C --> UC4
+UC4 ..> UC5 : <<include>>
+C --> UC6
+R --> UC1
+R --> UC7
+R --> UC8
+R --> UC9
+A --> UC1
+A --> UC10
+UC10 ..> UC11 : <<extend>>
+A --> UC12
+A --> UC13
+A --> UC14
+A --> UC15
+@enduml

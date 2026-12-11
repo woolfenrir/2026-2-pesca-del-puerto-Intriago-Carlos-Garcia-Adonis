@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pedidos — Pesca del Puerto</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🐟</text></svg>">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+  <link href="/css/style.css" rel="stylesheet">
+</head>
+<body>
+<nav id="navbar"></nav>
+<div class="container py-4">
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <h4 class="fw-bold text-primary mb-0"><i class="bi bi-receipt"></i> Pedidos</h4>
+    <div class="d-flex gap-2 flex-wrap">
+      <input type="search" id="buscar" class="form-control" style="max-width:240px" placeholder="Buscar cliente o código">
+      <select id="filtro-estado" class="form-select" style="max-width:220px"></select>
+      <button class="btn btn-outline-primary" onclick="cargarPedidos()" title="Actualizar"><i class="bi bi-arrow-clockwise"></i></button>
+    </div>
+  </div>
+  <div class="card"><div class="table-responsive" id="tabla-pedidos"></div></div>
+</div>
+
+<div class="modal fade" id="modal-pedido" tabindex="-1">
+  <div class="modal-dialog modal-lg"><div class="modal-content">
+    <div class="modal-header text-white navbar-mar">
+      <h5 class="modal-title" id="modal-titulo">Pedido</h5>
+      <button class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+    </div>
+    <div class="modal-body" id="modal-cuerpo"></div>
+  </div></div>
+</div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+  <!-- Orden obligatorio: configuración → utilidades → clases (modelos) → datos → sesión -->
+  <script src="/js/firebase-config.js"></script>
+  <script src="/js/ui.js"></script>
+  <script src="/js/modelos/usuario.js"></script>
+  <script src="/js/modelos/estado-pedido.js"></script>
+  <script src="/js/modelos/metodo-pago.js"></script>
+  <script src="/js/modelos/carrito.js"></script>
+  <script src="/js/db.js"></script>
+  <script src="/js/auth.js"></script>
+  <script>
+  protegerPagina(["administrador"]);
+
+  let pedidos = [];
+  let repartidores = [];
+  let zonas = [];
+  const modal = new bootstrap.Modal(document.getElementById("modal-pedido"));
+  const filtro = document.getElementById("filtro-estado");
+
+  async function iniciarPagina() {
+    filtro.innerHTML = `<option value="">Todos los estados</option>` +
+      EstadoFactory.todos().map(e => `<option value="${e.nombre}">${e.etiqueta}</option>`).join("");
+    filtro.value = new URLSearchParams(location.search).get("estado") || "";
+    filtro.onchange = cargarPedidos;
+    document.getElementById("buscar").addEventListener("input", renderTabla);
+    [repartidores, zonas] = await Promise.all([UsuariosDB.listarRepartidores(), ZonasDB.listar()]);
+    cargarPedidos();
+  }
+
+  async function cargarPedidos() {
+    const el = document.getElementById("tabla-pedidos");
+    el.innerHTML = SPINNER;
+    pedidos = await PedidosDB.listarTodos(filtro.value);
+    renderTabla();
+  }
+
+  function renderTabla() {
+    const el = document.getElementById("tabla-pedidos");
+    const texto = document.getElementById("buscar").value.trim().toLowerCase();
+    const visibles = pedidos.filter(p => !texto
+      || p.id.slice(0, 6).toLowerCase().includes(texto)
+      || (p.cliente_nombre || "").toLowerCase().includes(texto));
+    if (!visibles.length) { el.innerHTML = `<p class="text-center text-muted p-4 mb-0">No hay pedidos.</p>`; return; }
+    el.innerHTML = `<table class="table table-mar table-hover align-middle mb-0">
+      <thead><tr><th>#</th><th>Fecha</th><th>Cliente</th><th>Entrega</th><th>Pago</th><th>Total</th><th>Estado</th><th></th></tr></thead>
+      <tbody>${visibles.map(p => `<tr>
+        <td class="fw-bold">${p.id.slice(0, 6).toUpperCase()}</td>
+        <td><small>${fmtFecha(p.created_at)}</small></td>
+        <td>${escapeHtml(p.cliente_nombre)}</td>
+        <td><small>${p.tipo_entrega === "retiro" ? "Retiro" : escapeHtml(p.zona_nombre)}</small></td>
+        <td><small>${PagoFactory.crear(p.forma_pago).etiqueta}</small></td>
+        <td class="fw-bold">${fmt(p.total)}</td>
+        <td>${EstadoFactory.crear(p.estado).badge()}</td>
+        <td><button class="btn btn-sm btn-primary" onclick="abrirPedido('${p.id}')">Gestionar</button></td>
+      </tr>`).join("")}</tbody></table>`;
+  }
+
+  function abrirPedido(id) {
+    const p = pedidos.find(x => x.id === id);
+    const estado = EstadoFactory.crear(p.estado);            // PATRÓN STATE
+    const metodo = PagoFactory.crear(p.forma_pago);          // PATRÓN STRATEGY
+    const siguientes = estado.siguientes(p);
+
+    const evidenciaPago = p.comprobante_url
+      ? `<a href="${escapeHtml(p.comprobante_url)}" target="_blank"><img src="${escapeHtml(p.comprobante_url)}" class="img-fluid rounded border" style="max-height:220px"></a>`
+      : p.referencia_pago ? `<div class="alert alert-light mb-0">N.° de transacción DeUna: <strong>${escapeHtml(p.referencia_pago)}</strong></div>`
+      : `<div class="alert alert-light mb-0">${metodo.resumen(p)}</div>`;
+
+    const selectorRepartidor = siguientes.includes("en_camino") ? `
+      <label class="form-label mt-2">Repartidor *</label>
+      <select id="sel-repartidor" class="form-select">
+        <option value="">— Elegir repartidor —</option>
+        ${repartidores.map(r => `<option value="${r.id}">${escapeHtml(r.nombreCompleto)}</option>`).join("")}
+      </select>` : "";
+
+    document.getElementById("modal-titulo").textContent = `Pedido #${p.id.slice(0, 6).toUpperCase()}`;
+    document.getElementById("modal-cuerpo").innerHTML = `
+      <div class="row g-3">
+        <div class="col-md-7">
+          <p class="mb-1">${estado.badge()}</p>
+          <div class="small mb-2">
+            <div><strong>Cliente:</strong> ${escapeHtml(p.cliente_nombre)} · ${escapeHtml(p.cliente_telefono)}</div>
+            <div><strong>Entrega:</strong> ${p.tipo_entrega === "retiro" ? "Retiro en local" : escapeHtml(p.zona_nombre) + " — " + escapeHtml(p.direccion)}
+              ${p.referencia ? "(" + escapeHtml(p.referencia) + ")" : ""}</div>
+            ${p.repartidor_nombre ? `<div><strong>Repartidor:</strong> ${escapeHtml(p.repartidor_nombre)}</div>` : ""}
+            ${p.notas ? `<div><strong>Notas:</strong> ${escapeHtml(p.notas)}</div>` : ""}
+          </div>
+          <table class="table table-sm small">
+            ${p.detalles.map(d => `<tr><td>${fmtCant(d.cantidad)} ${d.unidad} ${escapeHtml(d.nombre_producto)}
+              <span class="text-muted">(${PRESENTACIONES[d.presentacion]?.etiqueta || ""})</span></td>
+              <td class="text-end">${fmt(d.subtotal)}</td></tr>`).join("")}
+            <tr><td>Envío</td><td class="text-end">${fmt(p.tarifa_envio)}</td></tr>
+            <tr class="fw-bold"><td>Total</td><td class="text-end">${fmt(p.total)}</td></tr>
+          </table>
+          ${p.evidencia_url ? `<div class="mb-2"><strong class="small">Evidencia de entrega:</strong><br>
+            <a href="${escapeHtml(p.evidencia_url)}" target="_blank"><img src="${escapeHtml(p.evidencia_url)}" class="img-fluid rounded border" style="max-height:160px"></a></div>` : ""}
+          <div class="d-flex gap-2 mb-2">
+            <a class="btn btn-sm btn-outline-success" target="_blank" href="${enlaceWhatsApp(p)}"><i class="bi bi-whatsapp"></i> WhatsApp</a>
+            <a class="btn btn-sm btn-outline-primary" href="tel:${escapeHtml(p.cliente_telefono)}"><i class="bi bi-telephone"></i> Llamar</a>
+          </div>
+          <a href="/pedido-detalle.html?id=${p.id}" target="_blank" class="small">Ver historial completo</a>
+        </div>
+        <div class="col-md-5">
+          <h6 class="fw-bold">Pago: ${metodo.etiqueta}</h6>
+          ${evidenciaPago}
+          <hr>
+          <h6 class="fw-bold">Cambiar estado</h6>
+          ${estado.esFinal()
+            ? `<p class="text-muted small">Estado final: ya no se puede modificar.</p>`
+            : `${selectorRepartidor}
+               <input id="nota-estado" class="form-control form-control-sm mt-2" placeholder="Nota (opcional)">
+               <div class="d-grid gap-2 mt-2">${siguientes.map(n => {
+                 const e = EstadoFactory.crear(n);
+                 return `<button class="btn btn-${n === "cancelado" ? "outline-danger" : "primary"}"
+                           onclick="cambiar(this, '${p.id}', '${n}')"><i class="bi ${e.icono}"></i> ${e.etiqueta}</button>`;
+               }).join("")}</div>`}
+          ${seccionCorrecciones(p)}
+        </div>
+      </div>`;
+    if (document.getElementById("ed-tipo")) prepararEdicionEntrega(p);
+    modal.show();
+  }
+
+  function enlaceWhatsApp(p) {
+    const numero = "593" + (p.cliente_telefono || "").replace(/^0/, "");
+    const texto = `Hola ${p.cliente_nombre}, le escribimos de ${NEGOCIO.nombre} sobre su pedido #${p.id.slice(0, 6).toUpperCase()}.`;
+    return `https://wa.me/${numero}?text=${encodeURIComponent(texto)}`;
+  }
+
+  // ── Correcciones por error: reasignar repartidor / editar entrega ──
+  function seccionCorrecciones(p) {
+    if (p.estado === "en_camino") {
+      const otros = repartidores.filter(r => r.id !== p.repartidor_id);
+      return `<hr><h6 class="fw-bold"><i class="bi bi-arrow-left-right"></i> Cambiar repartidor</h6>
+        ${otros.length ? `<select id="re-repartidor" class="form-select form-select-sm">
+            ${otros.map(r => `<option value="${r.id}">${escapeHtml(r.nombreCompleto)}</option>`).join("")}</select>
+          <input id="re-motivo" class="form-control form-control-sm mt-2" placeholder="Motivo (ej: se dañó la moto)">
+          <button class="btn btn-sm btn-outline-primary w-100 mt-2" onclick="reasignar(this, '${p.id}')">Reasignar</button>`
+        : `<p class="small text-muted mb-0">No hay otro repartidor activo.</p>`}`;
+    }
+    if (PedidosDB.ENTREGA_EDITABLE.includes(p.estado)) {
+      return `<hr><h6 class="fw-bold"><i class="bi bi-pencil-square"></i> Corregir entrega</h6>
+        <select id="ed-tipo" class="form-select form-select-sm mb-2">
+          <option value="delivery">Entrega a domicilio</option><option value="retiro">Retiro en el local</option></select>
+        <div id="ed-bloque-delivery">
+          <select id="ed-zona" class="form-select form-select-sm mb-2">
+            ${zonas.map(z => `<option value="${z.id}">${escapeHtml(z.nombre)} — ${fmt(z.tarifa)}</option>`).join("")}</select>
+          <input id="ed-direccion" class="form-control form-control-sm mb-2" placeholder="Dirección">
+          <input id="ed-referencia" class="form-control form-control-sm mb-2" placeholder="Referencia">
+        </div>
+        <button class="btn btn-sm btn-outline-primary w-100" onclick="guardarEntrega(this, '${p.id}')">Guardar corrección</button>`;
+    }
+    return "";
+  }
+
+  function prepararEdicionEntrega(p) {
+    const tipo = document.getElementById("ed-tipo");
+    const bloque = document.getElementById("ed-bloque-delivery");
+    tipo.value = p.tipo_entrega;
+    if (p.zona_id) document.getElementById("ed-zona").value = p.zona_id;
+    document.getElementById("ed-direccion").value = p.tipo_entrega === "delivery" ? p.direccion : "";
+    document.getElementById("ed-referencia").value = p.referencia || "";
+    const alternar = () => bloque.classList.toggle("d-none", tipo.value === "retiro");
+    tipo.onchange = alternar;
+    alternar();
+  }
+
+  async function guardarEntrega(boton, id) {
+    const tipo = document.getElementById("ed-tipo").value;
+    let entrega;
+    if (tipo === "retiro") {
+      entrega = { tipo_entrega: "retiro", zona_id: null, zona_nombre: null,
+                  direccion: NEGOCIO.puntoRetiro, referencia: "", tarifa_envio: 0 };
+    } else {
+      const zona = zonas.find(z => z.id === document.getElementById("ed-zona").value);
+      const direccion = document.getElementById("ed-direccion").value.trim();
+      if (!zona) return mostrarToast("Elige el sector", "warning");
+      if (direccion.length < 5) return mostrarToast("Escribe la dirección completa", "warning");
+      entrega = { tipo_entrega: "delivery", zona_id: zona.id, zona_nombre: zona.nombre, direccion,
+                  referencia: document.getElementById("ed-referencia").value.trim(), tarifa_envio: zona.tarifa };
+    }
+    await conBotonOcupado(boton, async () => {
+      try {
+        await PedidosDB.editarEntrega(id, entrega, usuarioActual);
+        modal.hide();
+        mostrarToast("Entrega corregida y registrada en el historial");
+        cargarPedidos();
+      } catch (error) {
+        mostrarToast(error.message, "danger");
+      }
+    });
+  }
+
+  async function reasignar(boton, id) {
+    const repartidor = repartidores.find(r => r.id === document.getElementById("re-repartidor").value);
+    await conBotonOcupado(boton, async () => {
+      try {
+        await PedidosDB.reasignarRepartidor(id, repartidor, usuarioActual, document.getElementById("re-motivo").value.trim());
+        modal.hide();
+        mostrarToast(`Ahora lo entrega ${repartidor.nombreCompleto}`);
+        cargarPedidos();
+      } catch (error) {
+        mostrarToast(error.message, "danger");
+      }
+    });
+  }
+
+  async function cambiar(boton, id, nuevoEstado) {
+    if (nuevoEstado === "cancelado" && !confirm("¿Cancelar el pedido? El stock volverá al inventario.")) return;
+    const idRepartidor = document.getElementById("sel-repartidor")?.value;
+    const repartidor = repartidores.find(r => r.id === idRepartidor) || null;
+    await conBotonOcupado(boton, async () => {
+      try {
+        await PedidosDB.cambiarEstado(id, nuevoEstado, usuarioActual, {
+          nota: document.getElementById("nota-estado").value.trim(), repartidor
+        });
+        modal.hide();
+        mostrarToast(`Pedido actualizado: ${EstadoFactory.crear(nuevoEstado).etiqueta}`);
+        cargarPedidos();
+      } catch (error) {
+        mostrarToast(error.message, "danger");
+      }
+    });
+  }
+  </script>
+</body>
+</html>

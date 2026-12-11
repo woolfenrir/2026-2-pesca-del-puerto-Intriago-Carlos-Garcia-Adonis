@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Productos — Pesca del Puerto</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🐟</text></svg>">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+  <link href="/css/style.css" rel="stylesheet">
+</head>
+<body>
+<nav id="navbar"></nav>
+<div class="container py-4">
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <h4 class="fw-bold text-primary mb-0"><i class="bi bi-basket"></i> Productos e inventario</h4>
+    <button class="btn btn-primary" onclick="abrirFormulario()"><i class="bi bi-plus-lg"></i> Nuevo producto</button>
+  </div>
+  <div class="card"><div class="table-responsive" id="tabla-productos"></div></div>
+</div>
+
+<!-- Modal crear / editar producto -->
+<div class="modal fade" id="modal-producto" tabindex="-1">
+  <div class="modal-dialog modal-lg"><div class="modal-content">
+    <div class="modal-header text-white navbar-mar">
+      <h5 class="modal-title" id="titulo-producto">Nuevo producto</h5>
+      <button class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+    </div>
+    <div class="modal-body"><div class="row g-3">
+      <div class="col-md-6"><label class="form-label">Nombre *</label><input id="f-nombre" class="form-control"></div>
+      <div class="col-md-6"><label class="form-label">Categoría *</label><select id="f-categoria" class="form-select"></select></div>
+      <div class="col-md-4"><label class="form-label">Precio *</label>
+        <div class="input-group"><span class="input-group-text">$</span><input id="f-precio" type="number" step="0.01" min="0" class="form-control"></div></div>
+      <div class="col-md-4"><label class="form-label">Unidad</label>
+        <select id="f-unidad" class="form-select">
+          <option value="lb">Libra (lb)</option><option value="kg">Kilogramo (kg)</option>
+          <option value="unidad">Unidad</option><option value="docena">Docena</option></select></div>
+      <div class="col-md-4"><label class="form-label">Stock mínimo (alerta)</label><input id="f-minimo" type="number" min="0" step="0.5" class="form-control" value="5"></div>
+      <div class="col-md-4" id="grupo-stock"><label class="form-label">Stock inicial</label><input id="f-stock" type="number" min="0" step="0.5" class="form-control" value="0"></div>
+      <div class="col-md-4"><label class="form-label">Fecha de captura</label><input id="f-captura" type="date" class="form-control"></div>
+      <div class="col-md-4"><label class="form-label">Origen</label><input id="f-origen" class="form-control" value="Muelle artesanal de Tarqui"></div>
+      <div class="col-12"><label class="form-label">Descripción</label><textarea id="f-desc" rows="2" class="form-control"></textarea></div>
+      <div class="col-md-6"><div class="form-check mt-2">
+        <input class="form-check-input" type="checkbox" id="f-presentacion" checked>
+        <label class="form-check-label" for="f-presentacion">Se vende entero / eviscerado / fileteado</label></div></div>
+      <div class="col-md-6"><label class="form-label">Foto (opcional)</label><input id="f-imagen" type="file" accept="image/*" class="form-control"></div>
+    </div></div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+      <button class="btn btn-primary" id="btn-guardar" onclick="guardarProducto(this)">Guardar</button>
+    </div>
+  </div></div>
+</div>
+
+<!-- Modal entrada de stock -->
+<div class="modal fade" id="modal-stock" tabindex="-1">
+  <div class="modal-dialog"><div class="modal-content">
+    <div class="modal-header text-white navbar-mar">
+      <h5 class="modal-title">Ingreso de pesca: <span id="stock-nombre"></span></h5>
+      <button class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+    </div>
+    <div class="modal-body">
+      <label class="form-label">Cantidad que ingresa *</label>
+      <input id="s-cantidad" type="number" min="0.5" step="0.5" class="form-control mb-3">
+      <label class="form-label">Motivo</label>
+      <input id="s-motivo" class="form-control" value="Desembarque del día">
+    </div>
+    <div class="modal-footer"><button class="btn btn-primary" onclick="guardarEntrada(this)">Registrar ingreso</button></div>
+  </div></div>
+</div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+  <!-- Orden obligatorio: configuración → utilidades → clases (modelos) → datos → sesión -->
+  <script src="/js/firebase-config.js"></script>
+  <script src="/js/ui.js"></script>
+  <script src="/js/modelos/usuario.js"></script>
+  <script src="/js/modelos/estado-pedido.js"></script>
+  <script src="/js/modelos/metodo-pago.js"></script>
+  <script src="/js/modelos/carrito.js"></script>
+  <script src="/js/db.js"></script>
+  <script src="/js/auth.js"></script>
+  <script>
+  protegerPagina(["administrador"]);
+
+  let productos = [];
+  let editandoId = null;
+  let stockId = null;
+  const modalProducto = new bootstrap.Modal(document.getElementById("modal-producto"));
+  const modalStock = new bootstrap.Modal(document.getElementById("modal-stock"));
+  const campo = (id) => document.getElementById(id);
+
+  async function iniciarPagina() {
+    const categorias = await CategoriasDB.listar();
+    campo("f-categoria").innerHTML = categorias.map(c =>
+      `<option value="${escapeHtml(c.nombre)}">${escapeHtml(c.nombre)}</option>`).join("");
+    cargarProductos();
+  }
+
+  async function cargarProductos() {
+    const el = document.getElementById("tabla-productos");
+    el.innerHTML = SPINNER;
+    productos = await ProductosDB.listarTodos();
+    if (!productos.length) {
+      el.innerHTML = `<p class="text-center text-muted p-4 mb-0">No hay productos. Créalos aquí o carga los datos de ejemplo en Configuración.</p>`;
+      return;
+    }
+    el.innerHTML = `<table class="table table-mar align-middle mb-0">
+      <thead><tr><th>Producto</th><th>Precio</th><th class="text-center">Stock</th><th>Captura</th><th>Estado</th><th class="text-end">Acciones</th></tr></thead>
+      <tbody>${productos.map(p => {
+        const bajo = (p.stock_actual || 0) <= (p.stock_minimo || 0);
+        return `<tr class="${p.activo ? "" : "opacity-50"}">
+          <td><div class="d-flex align-items-center gap-2">
+            ${p.imagen_url ? `<img src="${escapeHtml(p.imagen_url)}" width="44" height="44" class="rounded" style="object-fit:cover">` : `<span class="fs-3">🐟</span>`}
+            <div><div class="fw-semibold">${escapeHtml(p.nombre)}</div><small class="text-muted">${escapeHtml(p.categoria)}</small></div></div></td>
+          <td>${fmt(p.precio)} / ${p.unidad}</td>
+          <td class="text-center ${bajo ? "text-danger fw-bold" : ""}">${fmtCant(p.stock_actual)} ${p.unidad}</td>
+          <td><small>${p.fecha_captura || "—"}</small></td>
+          <td><span class="badge bg-${p.activo ? "success" : "secondary"}">${p.activo ? "Activo" : "Oculto"}</span></td>
+          <td class="text-end text-nowrap">
+            <button class="btn btn-sm btn-outline-success" title="Ingreso de stock" onclick="abrirEntrada('${p.id}')"><i class="bi bi-plus-circle"></i></button>
+            <button class="btn btn-sm btn-outline-primary" title="Editar" onclick="abrirFormulario('${p.id}')"><i class="bi bi-pencil"></i></button>
+            <button class="btn btn-sm btn-outline-secondary" title="Mostrar/ocultar" onclick="alternarActivo('${p.id}')">
+              <i class="bi ${p.activo ? "bi-eye-slash" : "bi-eye"}"></i></button>
+          </td></tr>`;
+      }).join("")}</tbody></table>`;
+  }
+
+  function abrirFormulario(id = null) {
+    editandoId = id;
+    const p = productos.find(x => x.id === id) || {};
+    campo("titulo-producto").textContent = id ? "Editar producto" : "Nuevo producto";
+    campo("f-nombre").value = p.nombre || "";
+    if (p.categoria) campo("f-categoria").value = p.categoria;
+    campo("f-precio").value = p.precio ?? "";
+    campo("f-unidad").value = p.unidad || "lb";
+    campo("f-minimo").value = p.stock_minimo ?? 5;
+    campo("f-stock").value = 0;
+    campo("grupo-stock").classList.toggle("d-none", !!id);   // al editar, el stock se cambia con "Ingreso"
+    campo("f-captura").value = p.fecha_captura || hoyISO();
+    campo("f-origen").value = p.origen || "Muelle artesanal de Tarqui";
+    campo("f-desc").value = p.descripcion || "";
+    campo("f-presentacion").checked = p.admite_presentacion ?? true;
+    campo("f-imagen").value = "";
+    modalProducto.show();
+  }
+
+  async function guardarProducto(boton) {
+    const datos = {
+      nombre: campo("f-nombre").value.trim(),
+      categoria: campo("f-categoria").value,
+      precio: parseFloat(campo("f-precio").value) || 0,
+      unidad: campo("f-unidad").value,
+      stock_minimo: parseFloat(campo("f-minimo").value) || 0,
+      fecha_captura: campo("f-captura").value,
+      origen: campo("f-origen").value.trim(),
+      descripcion: campo("f-desc").value.trim(),
+      admite_presentacion: campo("f-presentacion").checked
+    };
+    if (!datos.nombre || datos.precio <= 0 || !datos.categoria) {
+      return mostrarToast("Completa nombre, categoría y un precio mayor a 0", "warning");
+    }
+    await conBotonOcupado(boton, async () => {
+      try {
+        const archivo = campo("f-imagen").files[0];
+        if (archivo) datos.imagen_url = await subirImagen(archivo, "productos");
+        if (editandoId) {
+          await ProductosDB.actualizar(editandoId, datos);
+        } else {
+          await ProductosDB.crear({ ...datos, imagen_url: datos.imagen_url || null,
+            stock_actual: parseFloat(campo("f-stock").value) || 0 }, usuarioActual.id);
+        }
+        modalProducto.hide();
+        mostrarToast("Producto guardado");
+        cargarProductos();
+      } catch (error) {
+        mostrarToast(error.message, "danger");
+      }
+    });
+  }
+
+  async function alternarActivo(id) {
+    const p = productos.find(x => x.id === id);
+    await ProductosDB.actualizar(id, { activo: !p.activo });
+    mostrarToast(p.activo ? "Producto oculto del catálogo" : "Producto visible en el catálogo");
+    cargarProductos();
+  }
+
+  function abrirEntrada(id) {
+    stockId = id;
+    const p = productos.find(x => x.id === id);
+    campo("stock-nombre").textContent = `${p.nombre} (${p.unidad})`;
+    campo("s-cantidad").value = "";
+    modalStock.show();
+  }
+
+  async function guardarEntrada(boton) {
+    const cantidad = parseFloat(campo("s-cantidad").value) || 0;
+    if (cantidad <= 0) return mostrarToast("Ingresa una cantidad mayor a 0", "warning");
+    await conBotonOcupado(boton, async () => {
+      await ProductosDB.registrarEntrada(stockId, cantidad, campo("s-motivo").value.trim() || "Ingreso", usuarioActual.id);
+      modalStock.hide();
+      mostrarToast("Stock actualizado y registrado en la bitácora");
+      cargarProductos();
+    });
+  }
+  </script>
+</body>
+</html>

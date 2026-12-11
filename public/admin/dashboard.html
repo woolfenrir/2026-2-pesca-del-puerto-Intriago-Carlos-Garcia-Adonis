@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dashboard — Pesca del Puerto</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🐟</text></svg>">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+  <link href="/css/style.css" rel="stylesheet">
+</head>
+<body>
+<nav id="navbar"></nav>
+<div class="container py-4">
+  <h4 class="fw-bold text-primary mb-0">Dashboard</h4>
+  <p class="text-muted small mb-4">Acceso rápido desde cualquier página: <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd></p>
+  <div class="row g-3 mb-4" id="tarjetas"></div>
+  <div class="row g-3">
+    <div class="col-lg-6"><div class="card p-3 h-100">
+      <h6 class="fw-bold"><i class="bi bi-graph-up-arrow text-success"></i> Indicadores de ventas (pedidos entregados)</h6>
+      <div class="row g-2 text-center mb-2" id="kpis"></div>
+      <h6 class="fw-bold small mt-2">Ventas por forma de pago</h6>
+      <div id="por-pago"></div>
+    </div></div>
+    <div class="col-lg-6"><div class="card p-3 h-100">
+      <h6 class="fw-bold"><i class="bi bi-trophy text-warning"></i> Top 5 productos más vendidos</h6>
+      <div id="top-productos"></div>
+    </div></div>
+    <div class="col-lg-6"><div class="card p-3">
+      <h6 class="fw-bold"><i class="bi bi-exclamation-triangle text-danger"></i> Stock bajo</h6>
+      <div id="stock-bajo"></div></div></div>
+    <div class="col-lg-6"><div class="card p-3">
+      <h6 class="fw-bold"><i class="bi bi-journal-text"></i> Bitácora de stock (últimos movimientos)</h6>
+      <div id="movimientos"></div></div></div>
+  </div>
+</div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+  <!-- Orden obligatorio: configuración → utilidades → clases (modelos) → datos → sesión -->
+  <script src="/js/firebase-config.js"></script>
+  <script src="/js/ui.js"></script>
+  <script src="/js/modelos/usuario.js"></script>
+  <script src="/js/modelos/estado-pedido.js"></script>
+  <script src="/js/modelos/metodo-pago.js"></script>
+  <script src="/js/modelos/carrito.js"></script>
+  <script src="/js/db.js"></script>
+  <script src="/js/auth.js"></script>
+  <script>
+  protegerPagina(["administrador"]);
+
+  async function iniciarPagina() {
+    document.getElementById("tarjetas").innerHTML = SPINNER;
+    const [pedidos, productos, movimientos] = await Promise.all([
+      PedidosDB.listarTodos(), ProductosDB.listarTodos(), MovimientosDB.ultimos(8)
+    ]);
+
+    const hoy = new Date().toDateString();
+    const esDeHoy = (p) => p.created_at?.toDate?.().toDateString() === hoy;
+    const enCurso = ["confirmado", "en_preparacion", "en_camino", "listo_para_retirar"];
+    const ventasHoy = pedidos.filter(p => esDeHoy(p) && p.estado !== "cancelado")
+                             .reduce((s, p) => s + p.total, 0);
+    const bajos = productos.filter(p => p.activo && (p.stock_actual || 0) <= (p.stock_minimo || 0));
+
+    const tarjetas = [
+      { titulo: "Pendientes de revisar", valor: pedidos.filter(p => p.estado === "pendiente").length, color: "warning", icono: "bi-hourglass-split", href: "pedidos.html?estado=pendiente" },
+      { titulo: "Pedidos en curso",      valor: pedidos.filter(p => enCurso.includes(p.estado)).length, color: "info", icono: "bi-arrow-repeat", href: "pedidos.html" },
+      { titulo: "Monto pedido hoy",      valor: fmt(ventasHoy), color: "success", icono: "bi-cash-stack", href: "pedidos.html" },
+      { titulo: "Productos con stock bajo", valor: bajos.length, color: "danger", icono: "bi-box-seam", href: "productos.html" }
+    ];
+    document.getElementById("tarjetas").innerHTML = tarjetas.map(t => `
+      <div class="col-6 col-lg-3"><a href="${t.href}" class="card stat-card p-3 text-decoration-none text-dark h-100 bg-${t.color}-subtle">
+        <i class="bi ${t.icono} fs-3 text-${t.color}"></i>
+        <div class="numero">${t.valor}</div><small class="text-muted">${t.titulo}</small></a></div>`).join("");
+
+    renderIndicadores(pedidos);
+
+    document.getElementById("stock-bajo").innerHTML = bajos.length
+      ? `<ul class="list-group list-group-flush">${bajos.map(p => `
+          <li class="list-group-item d-flex justify-content-between">
+            ${escapeHtml(p.nombre)} <span class="badge bg-danger">${fmtCant(p.stock_actual)} ${p.unidad}</span></li>`).join("")}</ul>`
+      : `<p class="text-muted small mb-0">Todo el inventario está sobre el mínimo.</p>`;
+
+    document.getElementById("movimientos").innerHTML = movimientos.length
+      ? `<ul class="list-group list-group-flush small">${movimientos.map(m => `
+          <li class="list-group-item d-flex justify-content-between">
+            <span><i class="bi ${m.tipo === "entrada" ? "bi-arrow-down-circle text-success" : "bi-arrow-up-circle text-danger"}"></i>
+              ${escapeHtml(m.producto_nombre)} — ${escapeHtml(m.motivo)}</span>
+            <span>${m.tipo === "entrada" ? "+" : "−"}${fmtCant(m.cantidad)}</span></li>`).join("")}</ul>`
+      : `<p class="text-muted small mb-0">Sin movimientos todavía.</p>`;
+  }
+
+  function renderIndicadores(pedidos) {
+    const entregados = pedidos.filter(p => p.estado === "entregado");
+    const ventas = entregados.reduce((s, p) => s + p.total, 0);
+    const envios = entregados.reduce((s, p) => s + (p.tarifa_envio || 0), 0);
+    const ticket = entregados.length ? ventas / entregados.length : 0;
+    const cancelados = pedidos.filter(p => p.estado === "cancelado").length;
+    const tasaCancelacion = pedidos.length ? (cancelados / pedidos.length) * 100 : 0;
+    const kpi = (valor, texto) => `<div class="col-6 col-md-3"><div class="border rounded p-2">
+        <div class="fw-bold fs-5">${valor}</div><small class="text-muted">${texto}</small></div></div>`;
+    document.getElementById("kpis").innerHTML =
+      kpi(fmt(ventas), "Ventas totales") + kpi(fmt(ticket), "Ticket promedio") +
+      kpi(fmt(envios), "Ingresos por envío") + kpi(tasaCancelacion.toFixed(0) + "%", "Cancelación");
+
+    // Ventas por forma de pago (STRATEGY: la etiqueta la da cada clase)
+    const porPago = {};
+    entregados.forEach(p => porPago[p.forma_pago] = (porPago[p.forma_pago] || 0) + p.total);
+    document.getElementById("por-pago").innerHTML = PagoFactory.todos().map(m => {
+      const monto = porPago[m.clave] || 0;
+      const pct = ventas ? (monto / ventas) * 100 : 0;
+      return `<div class="small d-flex justify-content-between"><span><i class="bi ${m.icono}"></i> ${m.etiqueta}</span><span>${fmt(monto)}</span></div>
+        <div class="progress mb-2" style="height:6px"><div class="progress-bar" style="width:${pct}%"></div></div>`;
+    }).join("");
+
+    // Top productos por monto vendido (pedidos no cancelados)
+    const porProducto = {};
+    pedidos.filter(p => p.estado !== "cancelado").forEach(p => p.detalles.forEach(d => {
+      const item = porProducto[d.nombre_producto] || { cantidad: 0, monto: 0, unidad: d.unidad };
+      item.cantidad += d.cantidad; item.monto += d.subtotal;
+      porProducto[d.nombre_producto] = item;
+    }));
+    const top = Object.entries(porProducto).sort((a, b) => b[1].monto - a[1].monto).slice(0, 5);
+    document.getElementById("top-productos").innerHTML = top.length
+      ? `<ol class="list-group list-group-numbered list-group-flush">${top.map(([nombre, i]) => `
+          <li class="list-group-item d-flex justify-content-between">
+            <span>${escapeHtml(nombre)} <small class="text-muted">(${fmtCant(i.cantidad)} ${i.unidad})</small></span>
+            <span class="fw-bold">${fmt(i.monto)}</span></li>`).join("")}</ol>`
+      : `<p class="text-muted small mb-0">Aún no hay ventas.</p>`;
+  }
+  </script>
+</body>
+</html>

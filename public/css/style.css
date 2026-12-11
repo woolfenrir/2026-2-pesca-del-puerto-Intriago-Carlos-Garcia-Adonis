@@ -1,0 +1,56 @@
+/* ═══ Pesca del Puerto — estilos globales ═══ */
+:root {
+  --mar-profundo: #0B3C5D;
+  --mar:          #1D70A2;
+  --espuma:       #E8F4FA;
+  --arena:        #F4E9D8;
+  --bs-primary:   #1D70A2;
+  --bs-primary-rgb: 29, 112, 162;
+}
+
+body { background: var(--espuma); min-height: 100vh; }
+
+.navbar-mar { background: linear-gradient(90deg, var(--mar-profundo), var(--mar)); }
+
+.btn-primary { background-color: var(--mar); border-color: var(--mar); }
+.btn-primary:hover { background-color: var(--mar-profundo); border-color: var(--mar-profundo); }
+.btn-outline-primary { color: var(--mar); border-color: var(--mar); }
+.btn-outline-primary:hover { background-color: var(--mar); border-color: var(--mar); }
+.text-primary { color: var(--mar) !important; }
+.table-mar thead { background: var(--mar-profundo); color: #fff; }
+.table-mar thead th { background: transparent; color: #fff; }
+
+.card { border-radius: 12px; border: 0; box-shadow: 0 2px 8px rgba(11, 60, 93, .08); }
+
+.producto-img { height: 160px; object-fit: cover; border-radius: 12px 12px 0 0; }
+.producto-placeholder {
+  height: 160px; border-radius: 12px 12px 0 0;
+  background: linear-gradient(160deg, #bfe3f5, #e8f4fa);
+  display: flex; align-items: center; justify-content: center; font-size: 3.5rem;
+}
+
+.hero-login {
+  min-height: 100vh;
+  background: linear-gradient(160deg, var(--mar-profundo) 0%, var(--mar) 60%, #4fb3d9 100%);
+  display: flex; align-items: center;
+}
+
+.stat-card .numero { font-size: 2rem; font-weight: 700; }
+
+.timeline { border-left: 3px solid var(--mar); padding-left: 1rem; }
+.timeline-item { position: relative; margin-bottom: 1rem; }
+.timeline-item::before {
+  content: ""; position: absolute; left: -1.45rem; top: .3rem;
+  width: .8rem; height: .8rem; border-radius: 50%; background: var(--mar);
+}
+
+.toast-container { position: fixed; bottom: 1rem; right: 1rem; z-index: 9999; }
+
+.badge-fresco { background: #2a9d8f; }
+
+/* Impresión del comprobante del pedido */
+@media print {
+  #navbar, .no-imprimir, .toast-container, #aviso-nuevo { display: none !important; }
+  body { background: #fff; }
+  .card { box-shadow: none; border: 1px solid #ddd; }
+}

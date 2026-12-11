@@ -1,0 +1,37 @@
+@startuml secuencia-pedido
+title Flujo completo: registro → pedido → pago → entrega
+skinparam shadowing false
+actor Cliente
+participant "checkout.html" as UI
+participant "MetodoPago\n(Strategy)" as MP
+participant "PedidosDB" as DB
+database "Firestore\n+ Security Rules" as FS
+participant "Cloudinary" as CDN
+actor Administrador
+actor Repartidor
+
+Cliente -> UI : Confirmar pedido
+UI -> MP : procesar(total)
+alt transferencia
+  MP -> CDN : subir comprobante
+  CDN --> MP : comprobante_url
+end
+MP --> UI : datos del pago
+UI -> DB : crear(cliente, items, entrega, pago)
+DB -> FS : runTransaction:\nleer productos → validar stock →\ndescontar stock + bitácora + crear pedido
+FS --> DB : OK (todo o nada)
+DB --> UI : pedidoId
+UI --> Cliente : detalle en tiempo real (onSnapshot)
+
+Administrador -> DB : cambiarEstado("confirmado")
+DB -> FS : transacción: EstadoPendiente.puedeIrA("confirmado")?
+Administrador -> DB : cambiarEstado("en_preparacion")
+Administrador -> DB : cambiarEstado("en_camino", repartidor)
+FS --> Cliente : estado actualizado al instante
+
+Repartidor -> DB : registrarTiempoEstimado(15 min)
+Repartidor -> CDN : subir foto de evidencia
+Repartidor -> DB : cambiarEstado("entregado", evidencia_url)
+DB -> FS : regla: solo SUS pedidos y solo\nestado/historial/tiempo/evidencia
+FS --> Cliente : "¡Pedido entregado!"
+@enduml

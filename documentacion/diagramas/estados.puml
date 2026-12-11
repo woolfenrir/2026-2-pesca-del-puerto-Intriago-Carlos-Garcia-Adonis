@@ -1,0 +1,23 @@
+@startuml estados
+title Máquina de estados del pedido (Patrón State)
+skinparam shadowing false
+hide empty description
+
+[*] --> pendiente : Cliente confirma pedido\n(stock se descuenta en transacción)
+pendiente --> confirmado : Admin verifica pago
+pendiente --> cancelado : Admin cancela
+confirmado --> en_preparacion : Admin inicia limpieza/empaque
+confirmado --> cancelado
+en_preparacion --> en_camino : [tipo = delivery]\nAdmin asigna repartidor
+en_preparacion --> listo_para_retirar : [tipo = retiro]
+en_preparacion --> cancelado
+en_camino --> entregado : Repartidor entrega\n+ foto de evidencia
+listo_para_retirar --> entregado : Cliente retira en el local
+listo_para_retirar --> cancelado : Cliente no retira
+entregado --> [*]
+cancelado --> [*] : stock se devuelve\nal inventario
+
+state pendiente : badge amarillo
+state cancelado : liberaStock() = true
+state entregado : esFinal() = true
+@enduml
